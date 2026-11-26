@@ -158,6 +158,10 @@ namespace Rocksmith2014PsarcLib.Psarc.Models.Json
                 public int String4 { get; set; }
                 [JsonProperty("string5")]
                 public int String5 { get; set; }
+                public short? Rs7String4 { get; set; }
+                public short? Rs7String5 { get; set; }
+                public short? Rs7String6 { get; set; }
+                public short? Rs7String7 { get; set; }
             }
 
             public string AlbumArt { get; set; }
