@@ -155,10 +155,11 @@ namespace Rocksmith2014PsarcLib.Psarc
         /// <returns></returns>
         public T InflateEntry<T>(PsarcTOCEntry entry) where T : PsarcAsset, new()
         {
-            if (entry == null) return null;
+            return entry == null ? null : ReadAsset(entry, new T());
+        }
 
-            var asset = new T();
-
+        private T ReadAsset<T>(PsarcTOCEntry entry, T asset) where T : PsarcAsset
+        {
             // Rent a buffer for inflating
             var inflatebuffer = ArrayPool<byte>.Shared.Rent((int)entry.Length);
 
@@ -214,6 +215,22 @@ namespace Rocksmith2014PsarcLib.Psarc
         }
 
         #region Convenience Zone
+
+        public SngAsset ExtractArrangementSng(SongArrangement.ArrangementAttributes arrangement)
+        {
+            var sngPath = $"songs/bin/generic/{arrangement.SongXml.Substring(20)}.sng";
+            var entry = TOC.Entries.FirstOrDefault(asset => asset.Path.Equals(sngPath));
+            if (entry == null)
+                throw new InvalidDataException($"Arrangement is missing its chart asset: {sngPath}.");
+
+            // A PSXR can also contain stock arrangements. Positional extra strings identify
+            // native guitar data even if the manifest has lost its ExtendedRange marker.
+            var tuning = arrangement.Tuning;
+            var requiresHeader = arrangement.ExtendedRange != null ||
+                (Header.Identifier == "PSXR" && (tuning?.String6 != null || tuning?.String7 != null));
+
+            return ReadAsset(entry, new SngAsset { RequireExtendedRangeHeader = requiresHeader });
+        }
 
         public DdsAsset ExtractAlbumArt(SongArrangement.ArrangementAttributes attr)
         {

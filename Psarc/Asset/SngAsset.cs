@@ -17,6 +17,8 @@ namespace Rocksmith2014PsarcLib.Psarc.Asset
             Encrypted = 2
         }
 
+        internal bool RequireExtendedRangeHeader { get; init; }
+
         public int? ExtendedRangeStringCount { get; private set; }
 
         public Bpm[] BPMs;
@@ -47,6 +49,8 @@ namespace Rocksmith2014PsarcLib.Psarc.Asset
             {
                 var reader = dcStream.Reader;
                 ExtendedRangeStringCount = ReadExtendedRangeHeader(reader);
+                if (RequireExtendedRangeHeader && !ExtendedRangeStringCount.HasValue)
+                    throw new InvalidDataException("Extended-range arrangement is missing its RSXR (SNXR) chart header.");
 
                 //Read beats
                 BPMs = reader.ReadStructArray<Bpm>();
