@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -158,6 +159,14 @@ namespace Rocksmith2014PsarcLib.Psarc.Models.Json
                 public int String4 { get; set; }
                 [JsonProperty("string5")]
                 public int String5 { get; set; }
+                [JsonProperty("string6")]
+                public int? String6 { get; set; }
+                [JsonProperty("string7")]
+                public int? String7 { get; set; }
+                public short? Rs7String4 { get; set; }
+                public short? Rs7String5 { get; set; }
+                public short? Rs7String6 { get; set; }
+                public short? Rs7String7 { get; set; }
             }
 
             public string AlbumArt { get; set; }
@@ -166,6 +175,7 @@ namespace Rocksmith2014PsarcLib.Psarc.Models.Json
             public string ArrangementName { get; set; }
 
             public Properties ArrangementProperties { get; set; }
+            public JObject? ExtendedRange { get; set; }
 
             public int ArrangementSort { get; set; }
             public int ArrangementType { get; set; }
