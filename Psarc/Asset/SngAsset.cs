@@ -19,7 +19,9 @@ namespace Rocksmith2014PsarcLib.Psarc.Asset
 
         internal bool RequireExtendedRangeHeader { get; init; }
 
-        public int? ExtendedRangeStringCount { get; private set; }
+        public ExtendedRangeHeader ExtendedRange { get; private set; }
+
+        public int? ExtendedRangeStringCount => ExtendedRange.IsPresent ? ExtendedRange.StringCount : null;
 
         public Bpm[] BPMs;
         public Phrase[] Phrases;
@@ -48,137 +50,70 @@ namespace Rocksmith2014PsarcLib.Psarc.Asset
             using (var dcStream = new DecryptStream(stream, DecryptStream.DecryptMode.SNG, stream.Length))
             {
                 var reader = dcStream.Reader;
-                ExtendedRangeStringCount = ReadExtendedRangeHeader(reader);
-                if (RequireExtendedRangeHeader && !ExtendedRangeStringCount.HasValue)
+                ExtendedRange = reader.ReadStruct<ExtendedRangeHeader>();
+                if (RequireExtendedRangeHeader && !ExtendedRange.IsPresent)
                     throw new InvalidDataException("Extended-range arrangement is missing its RSXR (SNXR) chart header.");
 
+                var context = ExtendedRange.IsPresent
+                    ? new SngReaderContext(ExtendedRange)
+                    : SngReaderContext.Stock;
+
                 //Read beats
-                BPMs = reader.ReadStructArray<Bpm>();
+                BPMs = reader.ReadStructArray<Bpm>(context);
 
                 //Read phrases
-                Phrases = reader.ReadStructArray<Phrase>();
+                Phrases = reader.ReadStructArray<Phrase>(context);
 
-                //Read chords
-                Chords = ExtendedRangeStringCount is int chordWidth
-                    ? ReadExtendedRangeRecords(reader, 36 + 6 * chordWidth, () => ReadChord(reader, chordWidth))
-                    : reader.ReadStructArray<Chord>();
-
-                //Read chord notes
-                ChordNotes = ExtendedRangeStringCount is int chordNoteWidth
-                    ? ReadExtendedRangeRecords(reader, 396 * chordNoteWidth, () => ReadChordNotes(reader, chordNoteWidth))
-                    : reader.ReadStructArray<ChordNotes>();
+                // Check both record counts against the remaining payload before allocating.
+                Chords = reader.ReadStructArray<Chord>(context, Chord.RecordSize(context));
+                ChordNotes = reader.ReadStructArray<ChordNotes>(context, Models.Sng.ChordNotes.RecordSize(context));
 
                 //Read vocals
-                Vocals = reader.ReadStructArray<Vocal>();
+                Vocals = reader.ReadStructArray<Vocal>(context);
 
                 //Read symbols if there were vocals
                 if (Vocals.Length > 0)
                 {
                     //Read symbols header
-                    SymbolHeaders = reader.ReadStructArray<SymbolsHeader>();
+                    SymbolHeaders = reader.ReadStructArray<SymbolsHeader>(context);
 
                     //Read symbols texture
-                    SymbolTextures = reader.ReadStructArray<SymbolsTexture>();
+                    SymbolTextures = reader.ReadStructArray<SymbolsTexture>(context);
 
                     //Read symbols definition
-                    SymbolDefinitions = reader.ReadStructArray<SymbolDefinition>();
+                    SymbolDefinitions = reader.ReadStructArray<SymbolDefinition>(context);
                 }
 
                 //Read phrase iterations
-                PhraseIterations = reader.ReadStructArray<PhraseIteration>();
+                PhraseIterations = reader.ReadStructArray<PhraseIteration>(context);
 
                 //Read phrase extra info
-                PhraseExtraInfo = reader.ReadStructArray<PhraseExtraInfoByLevel>();
+                PhraseExtraInfo = reader.ReadStructArray<PhraseExtraInfoByLevel>(context);
 
                 //Read linked difficulties
-                NLD = reader.ReadStructArray<NLinkedDifficulty>();
+                NLD = reader.ReadStructArray<NLinkedDifficulty>(context);
 
                 //Read actions
-                Actions = reader.ReadStructArray<Action>();
+                Actions = reader.ReadStructArray<Action>(context);
 
                 //Read events
-                Events = reader.ReadStructArray<Event>();
+                Events = reader.ReadStructArray<Event>(context);
 
                 //Read tones switch events
-                Tones = reader.ReadStructArray<Tone>();
+                Tones = reader.ReadStructArray<Tone>(context);
 
                 //Read DNAs
-                DNAs = reader.ReadStructArray<Dna>();
+                DNAs = reader.ReadStructArray<Dna>(context);
 
                 //Read sections
-                Sections = reader.ReadStructArray<Section>();
+                Sections = reader.ReadStructArray<Section>(context);
 
                 //Read arrangements
-                Arrangements = reader.ReadStructArray<Arrangement>();
+                Arrangements = reader.ReadStructArray<Arrangement>(context);
 
                 //Read metadata
-                Metadata = reader.ReadStruct<Metadata>();
-                if (ExtendedRangeStringCount is int stringCount && Metadata.StringCount != stringCount)
-                    throw new InvalidDataException("RSXR chart tuning does not match its string count.");
+                Metadata = reader.ReadStruct<Metadata>(context);
             }
-        }
-
-        private static int? ReadExtendedRangeHeader(BinaryReader reader)
-        {
-            const uint snxrMagic = 0x52584e53;
-            if (reader.ReadUInt32() != snxrMagic)
-            {
-                reader.BaseStream.Position -= sizeof(uint);
-                return null;
-            }
-
-            var version = reader.ReadByte();
-            var instrument = reader.ReadByte();
-            var stringCount = reader.ReadByte();
-            var reserved = reader.ReadByte();
-            var validWidth = instrument switch
-            {
-                0 => stringCount is >= 6 and <= 8,
-                1 => stringCount is >= 4 and <= 6,
-                _ => false
-            };
-            if (version != 1 || reserved != 0 || !validWidth)
-                throw new InvalidDataException("Unsupported RSXR chart header.");
-
-            return stringCount;
-        }
-
-        private static T[] ReadExtendedRangeRecords<T>(BinaryReader reader, int recordSize, Func<T> readRecord)
-        {
-            var count = reader.ReadInt32();
-            var remaining = reader.BaseStream.Length - reader.BaseStream.Position;
-            if (count < 0 || count > remaining / recordSize)
-                throw new InvalidDataException("Invalid RSXR chord record count.");
-
-            var records = new T[count];
-            for (var i = 0; i < records.Length; i++)
-                records[i] = readRecord();
-
-            return records;
-        }
-
-        private static Chord ReadChord(BinaryReader reader, int stringCount)
-        {
-            return new Chord
-            {
-                Mask = reader.ReadUInt32(),
-                Frets = reader.ReadBytes(stringCount),
-                Fingers = reader.ReadBytes(stringCount),
-                Notes = reader.ReadIntArray(stringCount),
-                Name = reader.ReadString(32)
-            };
-        }
-
-        private static ChordNotes ReadChordNotes(BinaryReader reader, int stringCount)
-        {
-            return new ChordNotes
-            {
-                NoteMask = reader.ReadIntArray(stringCount),
-                BendData = reader.ReadStructArray<BendData>(stringCount),
-                SlideTo = reader.ReadBytes(stringCount),
-                SlideUnpitchTo = reader.ReadBytes(stringCount),
-                Vibrato = reader.ReadShortArray(stringCount)
-            };
         }
     }
 }

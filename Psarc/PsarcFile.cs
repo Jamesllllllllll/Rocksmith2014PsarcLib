@@ -218,18 +218,25 @@ namespace Rocksmith2014PsarcLib.Psarc
 
         public SngAsset ExtractArrangementSng(SongArrangement.ArrangementAttributes arrangement)
         {
-            var sngPath = $"songs/bin/generic/{arrangement.SongXml.Substring(20)}.sng";
-            var entry = TOC.Entries.FirstOrDefault(asset => asset.Path.Equals(sngPath));
+            var path = arrangement.ChartPath ?? throw new InvalidDataException("Missing chart reference.");
+            var entry = TOC.Entries.FirstOrDefault(asset => string.Equals(asset.Path, path, StringComparison.OrdinalIgnoreCase));
             if (entry == null)
-                throw new InvalidDataException($"Arrangement is missing its chart asset: {sngPath}.");
+                throw new InvalidDataException($"Arrangement is missing its chart asset: {path}.");
 
-            // A PSXR can also contain stock arrangements. Positional extra strings identify
-            // native guitar data even if the manifest has lost its ExtendedRange marker.
+            var marker = arrangement.ExtendedRange;
+            if (marker is { Version: not 1 } || (marker == null && path.EndsWith(".tpx", StringComparison.Ordinal)))
+                throw new InvalidDataException("Invalid or missing RSXR manifest marker.");
+
             var tuning = arrangement.Tuning;
-            var requiresHeader = arrangement.ExtendedRange != null ||
+            var requiresHeader = marker != null ||
                 (Header.Identifier == "PSXR" && (tuning?.String6 != null || tuning?.String7 != null));
+            var chart = ReadAsset(entry, new SngAsset { RequireExtendedRangeHeader = requiresHeader });
+            if (chart.ExtendedRange.IsPresent &&
+                (chart.ExtendedRange.IsBass != (arrangement.ArrangementName == "Bass") ||
+                 tuning == null || !tuning.Matches(chart.Metadata.Tuning)))
+                throw new InvalidDataException("RSXR chart does not match the manifest instrument or tuning.");
 
-            return ReadAsset(entry, new SngAsset { RequireExtendedRangeHeader = requiresHeader });
+            return chart;
         }
 
         public DdsAsset ExtractAlbumArt(SongArrangement.ArrangementAttributes attr)
